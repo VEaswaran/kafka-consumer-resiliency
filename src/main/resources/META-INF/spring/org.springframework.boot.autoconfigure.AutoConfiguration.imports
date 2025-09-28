@@ -1,0 +1,2 @@
+org.kafka.resiliency.config.KafkaResiliencyAutoConfiguration
+org.kafka.resiliency.config.AIAgentAutoConfiguration

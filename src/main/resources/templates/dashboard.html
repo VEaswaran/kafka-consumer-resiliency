@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kafka Consumer Monitoring Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+        .card {
+            box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+            border: none;
+            margin-bottom: 1rem;
+        }
+        .metric-card {
+            text-align: center;
+            padding: 1rem;
+        }
+        .metric-value {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        .status-healthy { background-color: #28a745; }
+        .status-warning { background-color: #ffc107; }
+        .status-error { background-color: #dc3545; }
+        .circuit-open { color: #dc3545; }
+        .circuit-closed { color: #28a745; }
+        .last-updated {
+            font-size: 0.8rem;
+            color: #6c757d;
+        }
+        .refresh-indicator {
+            display: inline-block;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-dark bg-dark">
+        <div class="container-fluid">
+            <span class="navbar-brand mb-0 h1">
+                <i class="fas fa-tachometer-alt"></i> Kafka Consumer Monitoring Dashboard
+            </span>
+            <span class="navbar-text">
+                <i class="fas fa-sync-alt refresh-indicator" id="refreshIndicator"></i>
+                Last Updated: <span id="lastUpdated"></span>
+            </span>
+        </div>
+    </nav>
+
+    <div class="container-fluid mt-4">
+        <!-- Application Performance Metrics -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <h3><i class="fas fa-chart-line"></i> Application Performance</h3>
+            </div>
+        </div>
+
+        <div class="row mb-4">
+            <div class="col-md-2">
+                <div class="card metric-card">
+                    <div class="card-body">
+                        <h6 class="card-title">Total Messages</h6>
+                        <div class="metric-value text-primary" id="totalMessages" th:text="${performance.totalMessagesProcessed}">0</div>
+                        <small class="text-muted">Processed</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-2">
+                <div class="card metric-card">
+                    <div class="card-body">
+                        <h6 class="card-title">Messages/Sec</h6>
+                        <div class="metric-value text-info" id="messagesPerSec" th:text="${performance.messagesPerSecond}">0</div>
+                        <small class="text-muted">Throughput</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-2">
+                <div class="card metric-card">
+                    <div class="card-body">
+                        <h6 class="card-title">Avg Processing</h6>
+                        <div class="metric-value text-success" id="avgProcessing" th:text="${performance.averageProcessingTime}">0</div>
+                        <small class="text-muted">ms</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card metric-card">
+                    <div class="card-body">
+                        <h6 class="card-title">Error Rate</h6>
+                        <div class="metric-value text-danger" id="errorRate" th:text="${performance.errorRate}">0</div>
+                        <small class="text-muted">%</small>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card metric-card">
+                    <div class="card-body">
+                        <h6 class="card-title">Retry Rate</h6>
+                        <div class="metric-value text-warning" id="retryRate" th:text="${performance.retryRate}">0</div>
+                        <small class="text-muted">%</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Consumer Lag Information -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5><i class="fas fa-clock"></i> Consumer Lag</h5>
+                    </div>
+                    <div class="card-body">
+                        <div id="consumerLagTable">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Consumer Group</th>
+                                        <th>Total Lag</th>
+                                        <th>Topics</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lagTableBody">
+                                    <tr th:each="lag : ${consumerLags}">
+                                        <td th:text="${lag.consumerGroup}">consumer-group-1</td>
+                                        <td th:text="${lag.totalLag}">150</td>
+                                        <td>
+                                            <span th:each="topic : ${lag.topicLags}" class="badge bg-secondary me-1"
+                                                  th:text="${topic.key + ': ' + topic.value}">topic: 50</span>
+                                        </td>
+                                        <td>
+                                            <span th:class="${lag.totalLag > 1000 ? 'status-indicator status-error' : (lag.totalLag > 500 ? 'status-indicator status-warning' : 'status-indicator status-healthy')}"></span>
+                                            <span th:text="${lag.totalLag > 1000 ? 'Critical' : (lag.totalLag > 500 ? 'Warning' : 'Healthy')}">Healthy</span>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Circuit Breaker Status -->
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">
+                        <h5><i class="fas fa-shield-alt"></i> Circuit Breaker Status</h5>
+                    </div>
+                    <div class="card-body">
+                        <div id="circuitBreakerStatus">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Topic</th>
+                                        <th>Status</th>
+                                        <th>Last Change</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="circuitBreakerTableBody">
+                                    <tr th:each="cb : ${circuitBreakers}">
+                                        <td th:text="${cb.topicName}">orders</td>
+                                        <td>
+                                            <span th:class="${cb.isOpen() ? 'circuit-open' : 'circuit-closed'}">
+                                                <i th:class="${cb.isOpen() ? 'fas fa-times-circle' : 'fas fa-check-circle'}"></i>
+                                                <span th:text="${cb.isOpen() ? 'OPEN' : 'CLOSED'}">CLOSED</span>
+                                            </span>
+                                        </td>
+                                        <td th:text="${#temporals.format(cb.lastStateChange, 'HH:mm:ss')}">12:34:56</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Broker Health -->
+        <div class="row mb-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h5><i class="fas fa-server"></i> Broker Health</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="row" id="brokerHealthCards">
+                            <div class="col-md-3 mb-3" th:each="broker : ${brokers}">
+                                <div class="card">
+                                    <div class="card-body text-center">
+                                        <h6 class="card-title" th:text="'Broker ' + ${broker.brokerId}">Broker 1</h6>
+                                        <div th:class="${broker.isHealthy() ? 'status-indicator status-healthy' : 'status-indicator status-error'}"></div>
+                                        <span th:text="${broker.isHealthy() ? 'Healthy' : 'Unhealthy'}">Healthy</span>
+                                        <br>
+                                        <small class="text-muted" th:text="${broker.host + ':' + broker.port}">localhost:9092</small>
+                                        <br>
+                                        <small class="last-updated" th:text="'Last checked: ' + ${#temporals.format(broker.lastChecked, 'HH:mm:ss')}">Last checked: 12:34:56</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Auto-refresh functionality
+        function updateDashboard() {
+            const refreshIndicator = document.getElementById('refreshIndicator');
+            refreshIndicator.style.display = 'inline-block';
+
+            // Update performance metrics
+            fetch('/api/performance')
+                .then(response => response.json())
+                .then(data => {
+                    document.getElementById('totalMessages').textContent = data.totalMessagesProcessed.toLocaleString();
+                    document.getElementById('messagesPerSec').textContent = data.messagesPerSecond.toFixed(1);
+                    document.getElementById('avgProcessing').textContent = data.averageProcessingTime.toFixed(1);
+                    document.getElementById('errorRate').textContent = data.errorRate.toFixed(2);
+                    document.getElementById('retryRate').textContent = data.retryRate.toFixed(2);
+
+                    document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+                })
+                .catch(error => console.error('Error updating performance data:', error));
+
+            // Update consumer lag
+            fetch('/api/consumer-lag')
+                .then(response => response.json())
+                .then(data => {
+                    updateConsumerLagTable(data);
+                })
+                .catch(error => console.error('Error updating consumer lag data:', error));
+
+            // Update circuit breaker status
+            fetch('/api/circuit-breakers')
+                .then(response => response.json())
+                .then(data => {
+                    updateCircuitBreakerTable(data);
+                })
+                .catch(error => console.error('Error updating circuit breaker data:', error));
+
+            // Update broker health
+            fetch('/api/broker-health')
+                .then(response => response.json())
+                .then(data => {
+                    updateBrokerHealth(data);
+                })
+                .catch(error => console.error('Error updating broker health data:', error))
+                .finally(() => {
+                    refreshIndicator.style.display = 'none';
+                });
+        }
+
+        function updateConsumerLagTable(data) {
+            const tbody = document.getElementById('lagTableBody');
+            tbody.innerHTML = '';
+
+            data.forEach(lag => {
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${lag.consumerGroup}</td>
+                    <td>${lag.totalLag}</td>
+                    <td>${Object.entries(lag.topicLags).map(([topic, value]) =>
+                        `<span class="badge bg-secondary me-1">${topic}: ${value}</span>`
+                    ).join('')}</td>
+                    <td>
+                        <span class="status-indicator ${lag.totalLag > 1000 ? 'status-error' : (lag.totalLag > 500 ? 'status-warning' : 'status-healthy')}"></span>
+                        ${lag.totalLag > 1000 ? 'Critical' : (lag.totalLag > 500 ? 'Warning' : 'Healthy')}
+                    </td>
+                `;
+            });
+        }
+
+        function updateCircuitBreakerTable(data) {
+            const tbody = document.getElementById('circuitBreakerTableBody');
+            tbody.innerHTML = '';
+
+            data.forEach(cb => {
+                const row = tbody.insertRow();
+                const statusClass = cb.open ? 'circuit-open' : 'circuit-closed';
+                const statusIcon = cb.open ? 'fas fa-times-circle' : 'fas fa-check-circle';
+                const statusText = cb.open ? 'OPEN' : 'CLOSED';
+
+                row.innerHTML = `
+                    <td>${cb.topicName}</td>
+                    <td>
+                        <span class="${statusClass}">
+                            <i class="${statusIcon}"></i>
+                            ${statusText}
+                        </span>
+                    </td>
+                    <td>${new Date(cb.lastStateChange).toLocaleTimeString()}</td>
+                `;
+            });
+        }
+
+        function updateBrokerHealth(data) {
+            const container = document.getElementById('brokerHealthCards');
+            container.innerHTML = '';
+
+            data.forEach(broker => {
+                const statusClass = broker.healthy ? 'status-healthy' : 'status-error';
+                const statusText = broker.healthy ? 'Healthy' : 'Unhealthy';
+
+                const brokerCard = document.createElement('div');
+                brokerCard.className = 'col-md-3 mb-3';
+                brokerCard.innerHTML = `
+                    <div class="card">
+                        <div class="card-body text-center">
+                            <h6 class="card-title">Broker ${broker.brokerId}</h6>
+                            <div class="status-indicator ${statusClass}"></div>
+                            ${statusText}
+                            <br>
+                            <small class="text-muted">${broker.host}:${broker.port}</small>
+                            <br>
+                            <small class="last-updated">Last checked: ${new Date(broker.lastChecked).toLocaleTimeString()}</small>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(brokerCard);
+            });
+        }
+
+        // Initialize dashboard
+        document.addEventListener('DOMContentLoaded', function() {
+            // Update every 5 seconds
+            setInterval(updateDashboard, 5000);
+
+            // Initial update
+            updateDashboard();
+        });
+    </script>
+</body>
+</html>
